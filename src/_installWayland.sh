@@ -115,9 +115,7 @@ sudo install -Dm750 -o root -g razerInputGroup "$dotool_stage/bin/dotoolc" /usr/
 sudo install -Dm750 -o root -g razerInputGroup "$dotool_stage/bin/dotoold" /usr/local/bin/nagaDotoold
 
 # Create systemd-tmpfiles.d config for persistent /run/nagaProtected
-cat <<EOF | sudo tee /etc/tmpfiles.d/nagaProtected.conf >/dev/null
-d /run/nagaProtected 0770 root razerInputGroup -
-EOF
+printf 'd /run/nagaProtected 0770 root razerInputGroup -\n' | sudo tee /etc/tmpfiles.d/nagaProtected.conf >/dev/null
 sudo systemd-tmpfiles --create
 
 cleanup_dotool_stage
