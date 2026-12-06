@@ -125,9 +125,12 @@ dotool_stage=""
 cd ../..
 sleep 0.1
 
-# Window class detection comes from the standalone Focus Class Fetcher
-# extension. It is optional: on platforms where GNOME extensions do not
-# work, it is skipped and the install continues without it.
+# Window class detection comes from the standalone Focus Class Fetcher.
+# It is optional: on platforms where neither GNOME extensions nor KDE
+# Plasma work, it is skipped and the install continues without it.
+# GNOME uses the Focus Class Fetcher extension; KDE Plasma uses the
+# Focus Class Fetcher (KDE). Both write the same pipe, so the daemon
+# needs no changes.
 install_focus_class_fetcher() {
 	fetcher_dir="temp/focus-class-fetcher"
 	if command -v git >/dev/null 2>&1; then
@@ -136,6 +139,25 @@ install_focus_class_fetcher() {
 		# No git: download the tarball, like dotool above.
 		for branch in main master; do
 			if wget "https://github.com/lostallmymoney/focus-class-fetcher/archive/refs/heads/$branch.tar.gz" -O "$fetcher_dir.tar.gz"; then
+				break
+			fi
+			rm -f "$fetcher_dir.tar.gz"
+		done
+		[ -f "$fetcher_dir.tar.gz" ] || return 1
+		tar -xf "$fetcher_dir.tar.gz" -C temp >/dev/null || return 1
+		mv -fu "$fetcher_dir"-*/ "$fetcher_dir" || return 1
+	fi
+	sh "$fetcher_dir/install.sh" || return 1
+}
+
+install_focus_class_fetcher_kde() {
+	fetcher_dir="temp/focus-class-fetcher-kde"
+	if command -v git >/dev/null 2>&1; then
+		git clone --depth 1 https://github.com/lostallmymoney/Focus-Class-Fetcher-KDE.git "$fetcher_dir" || return 1
+	else
+		# No git: download the tarball, like dotool above.
+		for branch in main master; do
+			if wget "https://github.com/lostallmymoney/Focus-Class-Fetcher-KDE/archive/refs/heads/$branch.tar.gz" -O "$fetcher_dir.tar.gz"; then
 				break
 			fi
 			rm -f "$fetcher_dir.tar.gz"
@@ -159,11 +181,23 @@ if command -v gnome-extensions >/dev/null 2>&1; then
 		printf "================================================================\n"
 		printf "\033[0m\n"
 	fi
+elif command -v plasmashell >/dev/null 2>&1; then
+	printf "Installing Focus Class Fetcher (KDE):\n"
+	if ! install_focus_class_fetcher_kde; then
+		printf "\033[0;33m"
+		printf "================================================================\n"
+		printf "WARNING: the Focus Class Fetcher (KDE) could not be installed.\n"
+		printf "Window-class detection is unavailable on this system: per-window\n"
+		printf "keymaps will not work. You can install it manually later from\n"
+		printf "https://github.com/lostallmymoney/Focus-Class-Fetcher-KDE\n"
+		printf "================================================================\n"
+		printf "\033[0m\n"
+	fi
 else
 	printf "\033[0;33m"
 	printf "================================================================\n"
-	printf "GNOME Shell is not installed, so GNOME extensions are not\n"
-	printf "supported on this system. Skipping the Focus Class Fetcher:\n"
+	printf "Neither GNOME Shell nor KDE Plasma is installed, so no Focus\n"
+	printf "Class Fetcher is supported on this system. Skipping it:\n"
 	printf "per-window keymaps will not work.\n"
 	printf "================================================================\n"
 	printf "\033[0m\n"
