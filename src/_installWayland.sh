@@ -128,9 +128,6 @@ sleep 0.1
 # Window class detection comes from the standalone Focus Class Fetcher
 # extension. It is optional: on platforms where GNOME extensions do not
 # work, it is skipped and the install continues without it.
-# GNOME extensions need GNOME Shell, so the gnome-extensions CLI is the
-# signal: without it the extension could never load, so there is no
-# point cloning or downloading it.
 install_focus_class_fetcher() {
 	fetcher_dir="temp/focus-class-fetcher"
 	if command -v git >/dev/null 2>&1; then
