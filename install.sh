@@ -202,7 +202,7 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 sleep 0.5
 
 # Add sudoers.d drop-in for passwordless systemctl start naga (best practice)
-sudo rm /etc/sudoers.d/naga 2>/dev/null
+sudo rm -f /etc/sudoers.d/naga 2>/dev/null
 
 printf '%s\n' '# Allow systemctl start naga without password for the current user' | sudo tee /etc/sudoers.d/naga >/dev/null
 printf '%s\n' "$USER ALL=(ALL) NOPASSWD: /usr/bin/systemctl start naga" | sudo tee -a /etc/sudoers.d/naga >/dev/null
@@ -223,10 +223,27 @@ printf "Star the repo here 😁 :\n"
 printf "\033[0;35mhttps://github.com/lostallmymoney/Razer_Mouse_Linux\033[0m\n\n"
 
 (setsid xdg-open https://github.com/lostallmymoney/Razer_Mouse_Linux >/dev/null 2>&1) &
+# True when the Focus Class Fetcher extension is already loaded in the
+# running shell, so no relog is needed for auto profiles.
+fetcher_active() {
+    uuid="focus-class-fetcher@lostallmymoney"
+    if command -v gnome-extensions >/dev/null 2>&1; then
+        if gnome-extensions show "$uuid" 2>/dev/null | grep -qi "state: *active"; then
+            return 0
+        fi
+    fi
+    runtime_dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    [ -d "$runtime_dir/focusClassFetcher" ]
+}
+
 if [ "$WAYLANDTYPE" = true ]; then
-    printf "\033[0;31mRELOGGING NECESSARY (for auto profiles.. Press ctrl+c to skip) \033[0m\n"
-    printf "Press ENTER to log out (reboot)..."
-    # shellcheck disable=SC2034
-    read -r _
-    sudo pkill -HUP -u "$USER"
+    if fetcher_active; then
+        printf "\033[0;32mFocus Class Fetcher is already running, no relog needed.\033[0m\n"
+    else
+        printf "\033[0;31mRELOGGING NECESSARY (for auto profiles.. Press ctrl+c to skip) \033[0m\n"
+        printf "Press ENTER to log out (reboot)..."
+        # shellcheck disable=SC2034
+        read -r _
+        sudo pkill -HUP -u "$USER"
+    fi
 fi

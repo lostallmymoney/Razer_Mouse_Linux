@@ -356,16 +356,26 @@ inline unordered_map<string, nagaFunction *> functionsMap;
 inline mutex configSwitcherMutex;
 
 /**
+ * WindowLockState - Lock state shared by every window match of one
+ * profile, so matches of the same profile can never diverge.
+ */
+struct WindowLockState
+{
+	bool isLocked = false;
+	const string *lockedConfigName = nullptr;
+};
+
+/**
  * WindowConfigLock - Represents a locked window configuration
  */
 struct WindowConfigLock
 {
-	bool isLocked;
-	const string *lockedConfigName;
+	WindowLockState *lockState;
 	const string *profileName;
 };
 
 using WindowConfigMap = unordered_map<string, WindowConfigLock>;
+using WindowLockStateMap = unordered_map<string, WindowLockState>;
 
 /**
  * Platform-specific abstraction for getting the active window title
@@ -384,6 +394,9 @@ namespace configSwitcher
 	bool scheduledReMap = false, winConfigActive = false, scheduledUnlock = false, forceRecheck = false, notifyOnNextLoad = false;
 	const string *currentConfigName = nullptr, *scheduledReMapName = nullptr, *bckConfName = nullptr;
 	WindowConfigMap configWindowAndLockMap;
+	// One lock state per profile, shared by its window matches.
+	// Built once at parse; the daemon restarts on config change.
+	WindowLockStateMap windowLockStates;
 	unordered_map<string, WindowConfigMap::iterator> windowClassCache;
 	// Keys owned by configWindowAndLockMap: element refs survive a rehash, iterators do not.
 	vector<const string *> configWindowExprList;
@@ -449,8 +462,8 @@ namespace configSwitcher
 			matchedWindowConfigPtr = configWindow;
 			if (!winConfigActive)
 				bckConfName = currentConfigName;
-			if (windowConfigLock.isLocked)
-				scheduledReMapName = windowConfigLock.lockedConfigName;
+			if (windowConfigLock.lockState->isLocked)
+				scheduledReMapName = windowConfigLock.lockState->lockedConfigName;
 			else
 				scheduledReMapName = windowConfigLock.profileName;
 			winConfigActive = true;
@@ -503,9 +516,9 @@ namespace configSwitcher
 		lock_guard<mutex> guard(configSwitcherMutex);
 		if (winConfigActive)
 		{
-			WindowConfigLock &windowConfigLock = matchedWindowConfigPtr->second;
-			windowConfigLock.isLocked = forceRecheck = notifyOnNextLoad = true;
-			windowConfigLock.lockedConfigName = &reMapStr;
+			WindowLockState *lockState = matchedWindowConfigPtr->second.lockState;
+			lockState->isLocked = forceRecheck = notifyOnNextLoad = true;
+			lockState->lockedConfigName = &reMapStr;
 		}
 		else
 		{
@@ -523,11 +536,13 @@ namespace configSwitcher
 			scheduledUnlockWindowCfgPtr = configWindowAndLockMap.find(unlockStr);
 			if (scheduledUnlockWindowCfgPtr != configWindowAndLockMap.end())
 			{
-				WindowConfigLock &windowConfigLock = scheduledUnlockWindowCfgPtr->second;
-				if (windowConfigLock.isLocked)
+				WindowLockState *lockState = scheduledUnlockWindowCfgPtr->second.lockState;
+				if (lockState->isLocked)
 				{
-					const bool isActiveTree = winConfigActive && matchedWindowConfigPtr == scheduledUnlockWindowCfgPtr;
-					windowConfigLock.isLocked = false;
+					// The active entry may be another match sharing this state.
+					const bool isActiveTree = winConfigActive &&
+						matchedWindowConfigPtr->second.lockState == lockState;
+					lockState->isLocked = false;
 					if (isActiveTree)
 						shouldRecheck = forceRecheck = notifyOnNextLoad = true;
 					else
@@ -691,9 +706,12 @@ namespace NagaDaemon
 								  matchContent, "window match"))
 			return;
 
+		// First match of a profile creates its lock state; later ones share it.
+		WindowLockState &lockState = configSwitcher::windowLockStates[*profileNamePtr];
+
 		std::pair<WindowConfigMap::iterator, bool> inserted =
 			configSwitcher::configWindowAndLockMap.emplace(
-				matchContent, WindowConfigLock{false, nullptr, profileNamePtr});
+				matchContent, WindowConfigLock{&lockState, profileNamePtr});
 
 		if (matchIsExpression)
 			configSwitcher::configWindowExprList.push_back(&inserted.first->first);
