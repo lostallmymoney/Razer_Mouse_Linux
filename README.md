@@ -138,9 +138,11 @@ config=<configName>
 	<keyNumber> - <option>=<command>
 ```
 
-* `<keyNumber>`: 1–14 (12 keypad buttons + 2 top buttons)  
+* `<keyNumber>`: 1–14 (12 keypad buttons + 2 top buttons), plus 15–18 for extra buttons that report as F-keys (see below)  
 * `<option>`: action type (see full list below)  
 * `<command>`: string, key, or shell command  
+
+**Non-standard keys 15–18 (F13–F16):** extra buttons that report as F-keys, not keypad codes: `15`=F13 (183), `16`=F14 (184), `17`=F15 (185), `18`=F16 (186). E.g. DeathAdder V2 X top buttons use F13/F14.
 
 ---
 

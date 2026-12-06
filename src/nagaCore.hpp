@@ -312,7 +312,7 @@ public:
 // Actions sit in fixed slots: 2..13 side buttons (config 1..12), 14..15 mouse thumb buttons
 // (config 13..14). Fixed slots keep dispatch a pure read, and two threads share one profile.
 inline constexpr int FirstButtonSlot = 2;
-inline constexpr int ButtonSlotCount = 16;
+inline constexpr int ButtonSlotCount = 20; // 16 + 4 for KEY_F13..KEY_F16
 using ButtonActionSlots = std::array<vector<shared_ptr<IMacroEvent>>, 2>; // [0] on release, [1] on press
 using IMacroEventKeyMap = std::array<ButtonActionSlots, ButtonSlotCount>;
 
@@ -1333,8 +1333,16 @@ namespace NagaDaemon
 	// buttonThreadFunc parameters, all compile time: each instantiation inlines its own codes and forwarding.
 	struct SideButtonDevice
 	{
-		// KEY_1..KEY_EQUAL; only clean presses and releases count.
-		static constexpr int FirstCode = 2, LastCode = 13, SlotOffset = 0;
+		// Two ranges: the keypad (KEY_1..KEY_EQUAL) and the F-keys
+		// (KEY_F13..KEY_F16), the F-keys mapped onto the free slots above.
+		static constexpr int slotForCode(const int code)
+		{
+			if (code >= 2 && code <= 13)
+				return code;          // slots 2..13
+			if (code >= 183 && code <= 186)
+				return code - 167;    // slots 16..19
+			return -1;
+		}
 		static constexpr bool RequireCleanValue = true, ForwardUnmatched = false, CheckGrabOnReopen = false;
 		static constexpr const char *ReadError = "\033[31mError reading from side button device. Retrying in 5 seconds...\n\033[0m";
 		static constexpr const char *ReopenError = "\033[31mFailed to reopen side button device. Retrying...\n\033[0m";
@@ -1347,7 +1355,12 @@ namespace NagaDaemon
 	struct ExtraButtonDevice
 	{
 		// 275/276 are the mouse's own thumb buttons, in the slots above them.
-		static constexpr int FirstCode = 275, LastCode = 276, SlotOffset = -261;
+		static constexpr int slotForCode(const int code)
+		{
+			if (code >= 275 && code <= 276)
+				return code - 261;    // slots 14..15
+			return -1;
+		}
 		static constexpr bool RequireCleanValue = false, ForwardUnmatched = true, CheckGrabOnReopen = true;
 		static constexpr const char *ReadError = "\033[31mError reading from extra button device. Retrying in 5 seconds...\n\033[0m";
 		static constexpr const char *ReopenError = "\033[31mFailed to reopen extra button device. Retrying...\n\033[0m";
@@ -1382,8 +1395,10 @@ namespace NagaDaemon
 			{
 				const input_event &event = Device::Buffer()[i];
 
-				if (event.type != EV_KEY || event.code < Device::FirstCode || event.code > Device::LastCode ||
-					(Device::RequireCleanValue && event.value != 0 && event.value != 1))
+				// One call confirms the code is valid for this device
+				// and gives its slot; -1 means no match.
+				const int slot = event.type == EV_KEY ? Device::slotForCode(event.code) : -1;
+				if (slot < 0 || (Device::RequireCleanValue && event.value != 0 && event.value != 1))
 				{
 					if constexpr (Device::ForwardUnmatched)
 					{
@@ -1399,7 +1414,6 @@ namespace NagaDaemon
 					checkedForWindowConfig = true;
 				}
 
-				const int slot = event.code + Device::SlotOffset;
 				handleButtonEvent(slot, event.value == 1);
 			}
 			checkedForWindowConfig = false;
