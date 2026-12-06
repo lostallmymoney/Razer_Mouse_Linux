@@ -115,9 +115,7 @@ sudo install -Dm750 -o root -g razerInputGroup "$dotool_stage/bin/dotoolc" /usr/
 sudo install -Dm750 -o root -g razerInputGroup "$dotool_stage/bin/dotoold" /usr/local/bin/nagaDotoold
 
 # Create systemd-tmpfiles.d config for persistent /run/nagaProtected
-cat <<EOF | sudo tee /etc/tmpfiles.d/nagaProtected.conf >/dev/null
-d /run/nagaProtected 0770 root razerInputGroup -
-EOF
+printf 'd /run/nagaProtected 0770 root razerInputGroup -\n' | sudo tee /etc/tmpfiles.d/nagaProtected.conf >/dev/null
 sudo systemd-tmpfiles --create
 
 cleanup_dotool_stage
@@ -129,7 +127,7 @@ sleep 0.1
 
 # Window class detection comes from the standalone Focus Class Fetcher
 # extension. It is optional: on platforms where GNOME extensions do not
-# work, a warning is printed and the install continues without it.
+# work, it is skipped and the install continues without it.
 install_focus_class_fetcher() {
 	fetcher_dir="temp/focus-class-fetcher"
 	if command -v git >/dev/null 2>&1; then
@@ -149,14 +147,24 @@ install_focus_class_fetcher() {
 	sh "$fetcher_dir/install.sh" || return 1
 }
 
-printf "Installing Focus Class Fetcher extension:\n"
-if ! install_focus_class_fetcher; then
+if command -v gnome-extensions >/dev/null 2>&1; then
+	printf "Installing Focus Class Fetcher extension:\n"
+	if ! install_focus_class_fetcher; then
+		printf "\033[0;33m"
+		printf "================================================================\n"
+		printf "WARNING: the Focus Class Fetcher extension could not be installed.\n"
+		printf "Window-class detection is unavailable on this system: per-window\n"
+		printf "keymaps will not work. You can install it manually later from\n"
+		printf "https://github.com/lostallmymoney/focus-class-fetcher\n"
+		printf "================================================================\n"
+		printf "\033[0m\n"
+	fi
+else
 	printf "\033[0;33m"
 	printf "================================================================\n"
-	printf "WARNING: the Focus Class Fetcher extension could not be installed.\n"
-	printf "Window-class detection is unavailable on this system: per-window\n"
-	printf "keymaps will not work. You can install it manually later from\n"
-	printf "https://github.com/lostallmymoney/focus-class-fetcher\n"
+	printf "GNOME Shell is not installed, so GNOME extensions are not\n"
+	printf "supported on this system. Skipping the Focus Class Fetcher:\n"
+	printf "per-window keymaps will not work.\n"
 	printf "================================================================\n"
 	printf "\033[0m\n"
 fi
