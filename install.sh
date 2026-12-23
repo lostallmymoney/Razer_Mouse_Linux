@@ -27,6 +27,20 @@ sudo systemctl disable naga >/dev/null 2>&1
 sudo systemctl stop naga >/dev/null 2>&1
 sudo sh src/nagaKillroot.sh >/dev/null
 
+# If a previous install is present, run its uninstaller first so no
+# stale files, rules or service config survive into this install.
+# User settings in ~/.naga/nagaSettings.txt are kept by the uninstaller.
+if [ -f /usr/local/bin/Naga_Linux/nagaUninstall.sh ]; then
+    printf "Previous install detected, running its uninstaller...\n"
+    sh /usr/local/bin/Naga_Linux/nagaUninstall.sh --keep-extension
+    # The uninstaller deletes Naga_Linux from a detached process, since
+    # it is deleting the folder it runs from. Wait for it to finish so
+    # it can't delete the files this install is about to copy.
+    while [ -d /usr/local/bin/Naga_Linux ]; do
+        sleep 0.1
+    done
+fi
+
 printf "Copying files...\n"
 
 sudo mkdir -p /usr/local/bin/Naga_Linux
@@ -64,7 +78,6 @@ get_asset() {
     awk -F= -v key="$asset_key" '$1 == key { print substr($0, index($0, "=") + 1); exit }' ./src/nagaAssets.txt
 }
 
-touch ~/.bash_aliases
 mkdir -p ~/.naga
 if [ ! -f ~/.naga/nagaSettings.txt ]; then
     {
@@ -166,24 +179,31 @@ run_with_compiler_fallback() {
 case "$install_session" in
 x11)
     run_with_compiler_fallback ./src/_installX11.sh
+    naga_binary=nagaX11
     ;;
 wayland)
     run_with_compiler_fallback ./src/_installWayland.sh
+    naga_binary=nagaWayland
     ;;
 *)
     # shellcheck disable=SC2046
     if [ "$(loginctl show-session $(loginctl | grep "$(whoami)" | awk '{print $1}') | grep -c "Type=wayland")" -ne 0 ]; then
         WAYLANDTYPE=true
         run_with_compiler_fallback ./src/_installWayland.sh
-        sed -i '/alias naga=/d' ~/.bash_aliases
-        grep 'alias naga=' ~/.bash_aliases || printf "alias naga='nagaWayland'" | tee -a ~/.bash_aliases >/dev/null
+        naga_binary=nagaWayland
     else
         run_with_compiler_fallback ./src/_installX11.sh
-        sed -i '/alias naga=/d' ~/.bash_aliases
-        grep 'alias naga=' ~/.bash_aliases || printf "alias naga='nagaX11'" | tee -a ~/.bash_aliases >/dev/null
+        naga_binary=nagaX11
     fi
     ;;
 esac
+
+# `naga` is a symlink to the installed executable, so it works from any
+# shell or script, not just interactive bash.
+sudo ln -sf "/usr/local/bin/$naga_binary" /usr/local/bin/naga
+if [ -f ~/.bash_aliases ]; then
+    sed -i '/alias naga=/d' ~/.bash_aliases
+fi
 
 # Add naga.service config lines
 sudo cp -f ./src/naga.service /etc/systemd/system/naga.service
