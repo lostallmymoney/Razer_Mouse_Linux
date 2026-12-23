@@ -81,7 +81,39 @@ tar -xf temp/dotool.tar.gz -C temp >/dev/null
 mv -fu temp/dotool-27ec57e52012ffcb1e8c6419278fbf4b6311e2c2 temp/dotool >/dev/null
 sleep 0.1
 cd temp/dotool || exit 1
-GOFLAGS="${GOFLAGS:+$GOFLAGS }-buildvcs=false" ./build.sh
+
+# Go has no -march=native; GOAMD64 selects the x86-64 microarchitecture
+# level instead. Pick the highest level this CPU supports, the same way
+# -march=native does for the C++ daemon. A GOAMD64 set by the user wins.
+if [ -z "$GOAMD64" ] && [ "$(uname -m)" = "x86_64" ]; then
+    cpu_flags=$(grep -m1 '^flags' /proc/cpuinfo)
+    has_flags() {
+        for flag in "$@"; do
+            case " $cpu_flags " in
+                *" $flag "*) ;;
+                *) return 1 ;;
+            esac
+        done
+    }
+    if has_flags avx512f avx512bw avx512cd avx512dq avx512vl; then
+        GOAMD64=v4
+    elif has_flags avx avx2 bmi1 bmi2 f16c fma lzcnt movbe popcnt; then
+        GOAMD64=v3
+    elif has_flags cx16 lahf_lm popcnt sse4_1 sse4_2 ssse3; then
+        GOAMD64=v2
+    else
+        GOAMD64=v1
+    fi
+    export GOAMD64
+    printf "Building dotool with GOAMD64=%s (native CPU level)\n" "$GOAMD64"
+fi
+
+# dotool's xkb part is C code built through cgo, which defaults to -O2
+# with generic tuning. Give it the same native treatment as the daemon.
+CGO_CFLAGS="${CGO_CFLAGS:+$CGO_CFLAGS }-O3 -march=native"
+export CGO_CFLAGS
+
+GOFLAGS="${GOFLAGS:+$GOFLAGS }-buildvcs=false -trimpath" ./build.sh
 dotool_stage="$(mktemp -d)"
 if [ ! -d "$dotool_stage" ]; then
     printf "\033[0;31mFailed to create staging directory for dotool.\033[0m\n" >&2
@@ -110,7 +142,7 @@ sed -i 's/\${DOTOOL_PIPE:-\/tmp\/dotool-pipe}/\${DOTOOL_PIPE:-\/run\/nagaProtect
 # shellcheck disable=SC2016
 sed -i 's/\/tmp\/dotool-pipe/\/run\/nagaProtected\/nagadotool-pipe/g' "$dotool_stage/bin/dotoolc"
 
-sudo install -Dm750 -o root -g razerInputGroup "$dotool_stage/bin/dotool" /usr/local/bin/nagaDotool
+sudo install -s -Dm750 -o root -g razerInputGroup "$dotool_stage/bin/dotool" /usr/local/bin/nagaDotool
 sudo install -Dm750 -o root -g razerInputGroup "$dotool_stage/bin/dotoolc" /usr/local/bin/nagaDotoolc
 sudo install -Dm750 -o root -g razerInputGroup "$dotool_stage/bin/dotoold" /usr/local/bin/nagaDotoold
 
@@ -147,6 +179,20 @@ install_focus_class_fetcher() {
 		tar -xf "$fetcher_dir.tar.gz" -C temp >/dev/null || return 1
 		mv -fu "$fetcher_dir"-*/ "$fetcher_dir" || return 1
 	fi
+
+	# If the installed extension already matches the clone file for
+	# file (SHA-256), keep it as is: reinstalling identical files
+	# would only risk forcing a relog for nothing.
+	extension_dir="$HOME/.local/share/gnome-shell/extensions/focus-class-fetcher@lostallmymoney"
+	extension_checksum() {
+		(cd "$1" && sha256sum extension.js metadata.json | sha256sum | cut -d' ' -f1)
+	}
+	if [ -f "$extension_dir/extension.js" ] && [ -f "$extension_dir/metadata.json" ] &&
+		[ "$(extension_checksum "$extension_dir")" = "$(extension_checksum "$fetcher_dir")" ]; then
+		printf "Focus Class Fetcher extension already up to date (checksum match), keeping it.\n"
+		return 0
+	fi
+
 	sh "$fetcher_dir/install.sh" || return 1
 }
 

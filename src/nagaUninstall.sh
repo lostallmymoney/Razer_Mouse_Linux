@@ -1,4 +1,18 @@
 #!/bin/sh
+
+# --keep-extension leaves the Focus Class Fetcher extension installed
+# and enabled. install.sh passes it when reinstalling over a previous
+# install; the installer then checksums the installed extension
+# against a fresh clone and only replaces it if they differ, so a
+# working extension (and its no-relog state) survives.
+# Older uninstallers don't know this option and simply ignore it.
+keep_extension=""
+for arg in "$@"; do
+    case "$arg" in
+        --keep-extension) keep_extension=1 ;;
+    esac
+done
+
 [ -f /usr/local/bin/Naga_Linux/nagaKillroot.sh ] && sh /usr/local/bin/Naga_Linux/nagaKillroot.sh
 sleep 0.3
 printf '%s\n' "Deleting app"
@@ -12,18 +26,21 @@ sudo rm -vf /usr/local/bin/nagaDotool /usr/local/bin/nagaDotoolc /usr/local/bin/
 sudo rm -rvf /run/nagaProtected
 sudo rm -vf /etc/tmpfiles.d/nagaProtected.conf
 
-# The extension is per-user session state: running gnome-extensions under sudo
-# would act on root's own (nonexistent) session instead of the real user's.
-gnome-extensions disable focus-class-fetcher@lostallmymoney >/dev/null 2>&1
-gnome-extensions uninstall -q focus-class-fetcher@lostallmymoney >/dev/null 2>&1
-# Drop the extension's signal dir for the user running this uninstall.
-rm -rf "/run/user/$(id -u)/focusClassFetcher"
+if [ -z "$keep_extension" ]; then
+    # The extension is per-user session state: running gnome-extensions under sudo
+    # would act on root's own (nonexistent) session instead of the real user's.
+    gnome-extensions disable focus-class-fetcher@lostallmymoney >/dev/null 2>&1
+    gnome-extensions uninstall -q focus-class-fetcher@lostallmymoney >/dev/null 2>&1
+    # Drop the extension's signal dir for the user running this uninstall.
+    rm -rf "/run/user/$(id -u)/focusClassFetcher"
+fi
 
 
 sudo groupdel razerInputGroup 2>/dev/null || true
 
 sudo rm -vf /usr/local/bin/nagaX11
 sudo rm -vf /usr/local/bin/nagaWayland
+sudo rm -vf /usr/local/bin/naga
 sudo rm -vf /etc/udev/rules.d/80-naga.rules
 sudo rm -vf /etc/udev/rules.d/80-nagaWayland.rules
 sudo rm -vf /etc/systemd/system/naga.service
